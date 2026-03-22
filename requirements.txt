@@ -1,0 +1,20 @@
+
+---
+
+## 📁 Fichier : `requirements.txt`
+
+```txt
+# Requirements de base
+python-dateutil>=2.8.0
+
+# Options
+# sqlalchemy>=1.4.0  # Pour stockage SQL
+# openpyxl>=3.0.0    # Pour export Excel
+# reportlab>=3.6.0   # Pour export PDF
+
+# Développement
+# pytest>=7.0.0
+# pytest-cov>=4.0.0
+# black>=22.0.0
+# flake8>=5.0.0
+# mypy>=1.0.0
