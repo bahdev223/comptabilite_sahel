@@ -9,11 +9,10 @@ from decimal import Decimal
 import json
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine, Column, String, Integer, Boolean, Date, DateTime, Numeric, Text, ForeignKey
+from sqlalchemy import create_engine, Column, String, Integer, Boolean, Date, DateTime, Numeric, Text, ForeignKey, event
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship, Session
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy import event
 import uuid
 
 from .base import StockageInterface
@@ -28,13 +27,11 @@ Base = declarative_base()
 # ACTIVATION DES CLÉS ÉTRANGÈRES POUR SQLITE
 # =========================================================
 
-@event.listens_for(create_engine, "connect")
 def enable_sqlite_foreign_keys(dbapi_connection, connection_record):
     """Active les clés étrangères pour SQLite (indispensable pour l'intégrité)"""
-    if dbapi_connection.__class__.__module__ == 'sqlite3':
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
 
 
 # =========================================================
@@ -116,9 +113,8 @@ class LigneEcritureDB(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     ecriture_id = Column(UUID(as_uuid=True), ForeignKey("ecritures.id", ondelete="CASCADE"), nullable=False)
     compte = Column(String(10), nullable=False)
-    # ✅ Utilisation de Numeric au lieu de Float pour éviter les erreurs d'arrondi
-    debit = Column(Numeric(15, 0), default=0)   # 0 décimales pour XOF
-    credit = Column(Numeric(15, 0), default=0)  # 0 décimales pour XOF
+    debit = Column(Numeric(15, 0), default=0)
+    credit = Column(Numeric(15, 0), default=0)
     libelle = Column(String(255), nullable=True)
     
     # Relations
@@ -128,13 +124,6 @@ class LigneEcritureDB(Base):
 class StockageSQLAlchemy(StockageInterface):
     """
     Stockage avec SQLAlchemy - Version optimisée
-    
-    Améliorations:
-        - Gestion robuste des sessions avec context manager
-        - Transaction par lot pour les écritures groupées
-        - Conversion précise Decimal <-> Numeric
-        - Activation automatique des clés étrangères pour SQLite
-        - Initialisation du plan comptable SYSCOHADA si vide
     """
     
     def __init__(self, url_base_donnees: str):
@@ -144,13 +133,32 @@ class StockageSQLAlchemy(StockageInterface):
         Args:
             url_base_donnees: URL de connexion (ex: sqlite:///compta.db)
         """
-        self.engine = create_engine(url_base_donnees, echo=False)
-        self.Session = sessionmaker(bind=self.engine)
+        self.url_base_donnees = url_base_donnees
+        self.engine = None
+        self.Session = None
         self._plan_comptable_charge = None
+        self._initialiser_engine()
+    
+    def _initialiser_engine(self):
+        """Initialise le moteur SQLAlchemy"""
+        self.engine = create_engine(self.url_base_donnees, echo=False)
+        
+        # ✅ Activer les clés étrangères pour SQLite (version corrigée)
+        if "sqlite" in self.url_base_donnees:
+            @event.listens_for(self.engine, "connect")
+            def set_sqlite_pragma(dbapi_connection, connection_record):
+                cursor = dbapi_connection.cursor()
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.close()
+        
+        self.Session = sessionmaker(bind=self.engine)
     
     @contextmanager
     def session_scope(self):
         """Context manager pour la gestion des sessions"""
+        if self.Session is None:
+            self._initialiser_engine()
+        
         session = self.Session()
         try:
             yield session
@@ -278,7 +286,7 @@ class StockageSQLAlchemy(StockageInterface):
         return False
     
     # =========================================================
-    # ÉCRITURES - VERSION OPTIMISÉE AVEC TRANSACTIONS GROUPÉES
+    # ÉCRITURES
     # =========================================================
     
     def _preparer_sauvegarde_ecriture(self, session: Session, ecriture: Ecriture):
@@ -286,18 +294,15 @@ class StockageSQLAlchemy(StockageInterface):
         ecriture_db = session.query(EcritureDB).filter_by(id=uuid.UUID(ecriture.id)).first()
         
         if ecriture_db:
-            # Mise à jour
             ecriture_db.date = ecriture.date
             ecriture_db.libelle = ecriture.libelle
             ecriture_db.journal = ecriture.journal
             ecriture_db.piece = ecriture.piece
             ecriture_db.date_creation = ecriture.date_creation
             
-            # Supprimer les anciennes lignes
             for ligne in ecriture_db.lignes:
                 session.delete(ligne)
         else:
-            # Création
             ecriture_db = EcritureDB(
                 id=uuid.UUID(ecriture.id),
                 date=ecriture.date,
@@ -308,13 +313,12 @@ class StockageSQLAlchemy(StockageInterface):
             )
             session.add(ecriture_db)
         
-        # Ajouter les nouvelles lignes
         for ligne in ecriture.lignes:
             ligne_db = LigneEcritureDB(
                 ecriture_id=uuid.UUID(ecriture.id),
                 compte=ligne.compte,
-                debit=ligne.debit,      # ✅ Decimal reste Decimal avec Numeric
-                credit=ligne.credit,    # ✅ Decimal reste Decimal avec Numeric
+                debit=ligne.debit,
+                credit=ligne.credit,
                 libelle=ligne.libelle
             )
             session.add(ligne_db)
@@ -322,16 +326,11 @@ class StockageSQLAlchemy(StockageInterface):
         return ecriture
     
     def sauvegarder_ecriture(self, ecriture: Ecriture) -> Ecriture:
-        """Sauvegarde une écriture (avec transaction individuelle)"""
         with self.session_scope() as session:
             self._preparer_sauvegarde_ecriture(session, ecriture)
         return ecriture
     
     def sauvegarder_ecritures(self, ecritures: List[Ecriture]) -> List[Ecriture]:
-        """
-        ✅ OPTIMISATION: Sauvegarde groupée des écritures
-        Un seul commit pour toutes les écritures, beaucoup plus performant
-        """
         with self.session_scope() as session:
             for ecriture in ecritures:
                 self._preparer_sauvegarde_ecriture(session, ecriture)
@@ -502,17 +501,14 @@ class StockageSQLAlchemy(StockageInterface):
     # =========================================================
     
     def initialiser(self, chargeur_plan_comptable=None) -> bool:
-        """
-        Initialise la base de données
+        """Initialise la base de données"""
+        if self.engine is None:
+            self._initialiser_engine()
         
-        Args:
-            chargeur_plan_comptable: Chargeur du plan comptable SYSCOHADA
-                                    (pour importer les comptes si la table est vide)
-        """
         Base.metadata.create_all(self.engine)
         
         with self.session_scope() as session:
-            # ✅ Initialiser les journaux standards
+            # Initialiser les journaux standards
             for journal in JOURNAUX_STANDARDS:
                 if not session.query(JournalDB).filter_by(code=journal.code).first():
                     journal_db = JournalDB(
@@ -523,7 +519,7 @@ class StockageSQLAlchemy(StockageInterface):
                     )
                     session.add(journal_db)
             
-            # ✅ Initialiser le plan comptable SYSCOHADA si la table est vide
+            # Initialiser le plan comptable SYSCOHADA si la table est vide
             if chargeur_plan_comptable and session.query(CompteDB).count() == 0:
                 print("📊 Importation du plan comptable SYSCOHADA...")
                 for compte in chargeur_plan_comptable.comptes.values():
@@ -546,6 +542,9 @@ class StockageSQLAlchemy(StockageInterface):
     
     def vider(self) -> bool:
         """Vide toutes les tables"""
+        if self.engine is None:
+            self._initialiser_engine()
+        
         Base.metadata.drop_all(self.engine)
         Base.metadata.create_all(self.engine)
         return True
@@ -628,7 +627,6 @@ class StockageSQLAlchemy(StockageInterface):
             with open(fichier, 'r', encoding='utf-8') as f:
                 data = json.load(f)
             
-            # Vider les données actuelles
             self.vider()
             
             with self.session_scope() as session:
