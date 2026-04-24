@@ -203,4 +203,6 @@ class StockageInterface(ABC):
         """Retourne des statistiques sur le stockage"""
         pass
     
-    
+def init_compta(db_path):
+        # ton init ici
+        pass

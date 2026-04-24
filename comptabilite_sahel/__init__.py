@@ -1,7 +1,10 @@
-# Comptabilite Sahel Project
+# Comptabilite Sahel Project  C:\Users\hp\comptabilite_sahel\comptabilite_sahel\__init__.py
 """
 Comptabilite Sahel - Moteur comptable SYSCOHADA
 """
+
+__version__ = "1.0.0"
+
 
 # =========================================================
 # NOYAU
@@ -37,7 +40,7 @@ from .syscohada.validateur import (
     ErreurCompteInexistant as ErrCompteInexistant,
     ErreurNatureCompte
 )
-
+    
 # =========================================================
 # SERVICES
 # =========================================================

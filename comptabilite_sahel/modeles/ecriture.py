@@ -1,3 +1,4 @@
+#comptabilite_sahel\comptabilite_sahel\modeles\ecriture.py
 """
 Modèles d'écriture comptable
 """

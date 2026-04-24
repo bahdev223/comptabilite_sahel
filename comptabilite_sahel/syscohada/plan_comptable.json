@@ -1412,3 +1412,5 @@
     {"code": "99", "libelle": "COMPTES DE LIAISONS INTERNES", "parent": "9", "niveau": 2, "type": "groupe", "nature": "NEUTRE", "sens": "MIXTE", "est_mouvement": false, "categorie": "analytique"}
   ]
 }
+
+

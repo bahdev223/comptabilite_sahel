@@ -1,3 +1,4 @@
+#C:\Users\hp\comptabilite_sahel\comptabilite_sahel\stockage\sqlalchemy.py
 """
 Stockage SQLAlchemy (PostgreSQL, MySQL, SQLite)
 Version optimisée pour le Mali

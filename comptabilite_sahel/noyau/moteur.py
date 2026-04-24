@@ -1,3 +1,4 @@
+#comptabilite_sahel\comptabilite_sahel\noyau\moteur.py
 """
 Moteur comptable principal
 Gère l'enregistrement des écritures et les calculs de soldes
